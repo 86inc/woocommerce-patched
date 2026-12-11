@@ -1359,7 +1359,7 @@ index f49ec22683c3a0788c439201fc89854875668631..32efe1fa7f6fb55f8c093605dea7349e
  		foreach ( WC()->cart->get_cart() as $cart_item ) {
  			if ( ! isset( $cart_item['product_id'] ) ) {
 diff --git a/plugins/woocommerce/src/Blocks/Utils/BlocksSharedState.php b/plugins/woocommerce/src/Blocks/Utils/BlocksSharedState.php
-index def8db66c38b8487f5b4592099d90d036ce2c555..2ba8643c6451c96280347ca8a162c8c73c469359 100644
+index ae74680a9a5e7c38d4fbbfc73958aff2efa63c25..e014fed4c68907931413653489e70dcd348c2907 100644
 --- a/plugins/woocommerce/src/Blocks/Utils/BlocksSharedState.php
 +++ b/plugins/woocommerce/src/Blocks/Utils/BlocksSharedState.php
 @@ -8,6 +8,7 @@ use InvalidArgumentException;
@@ -1521,10 +1521,10 @@ index def8db66c38b8487f5b4592099d90d036ce2c555..2ba8643c6451c96280347ca8a162c8c7
  	 * Get currency data to include in settings.
  	 *
 diff --git a/plugins/woocommerce/src/StoreApi/Routes/V1/Checkout.php b/plugins/woocommerce/src/StoreApi/Routes/V1/Checkout.php
-index 056a0522a803d0760056c86ac24e5488a2b84a0c..79a9c3ffada5ca4f58b3b0b4a84b21f8b4331925 100644
+index 3f5e8fde2152bbe6da85617cee293782728373cb..3f281dcb74b388d364be3298df30ba154b78390d 100644
 --- a/plugins/woocommerce/src/StoreApi/Routes/V1/Checkout.php
 +++ b/plugins/woocommerce/src/StoreApi/Routes/V1/Checkout.php
-@@ -80,7 +80,12 @@ class Checkout extends AbstractCartRoute {
+@@ -85,7 +85,12 @@ class Checkout extends AbstractCartRoute {
  				'callback'            => [ $this, 'get_response' ],
  				'permission_callback' => '__return_true',
  				'args'                => [
@@ -1538,7 +1538,7 @@ index 056a0522a803d0760056c86ac24e5488a2b84a0c..79a9c3ffada5ca4f58b3b0b4a84b21f8
  				],
  			],
  			[
-@@ -238,16 +243,28 @@ class Checkout extends AbstractCartRoute {
+@@ -251,19 +256,31 @@ class Checkout extends AbstractCartRoute {
  	protected function get_route_response( \WP_REST_Request $request ) {
  		$this->order = $this->get_draft_order();
  
@@ -1546,7 +1546,10 @@ index 056a0522a803d0760056c86ac24e5488a2b84a0c..79a9c3ffada5ca4f58b3b0b4a84b21f8
 +		$calc_totals = true === $request->get_param( '__experimental_calc_totals' );
 +
  		if ( $this->order ) {
- 			$this->create_or_update_draft_order( $request );
+ 			// If another request changed the session, return the order as stored rather than overwrite it with older data.
+ 			if ( ! $this->has_persisted_session_changed() ) {
+ 				$this->create_or_update_draft_order( $request );
+ 			}
  
 -			return $this->prepare_item_for_response(
 -				(object) [
@@ -1696,10 +1699,10 @@ index 26f65cb52e42cb509831aace42a421e39dbab55d..51aa0b26e7fb57fc4565b3ceb79427b8
 +	}
  }
 diff --git a/plugins/woocommerce/tests/php/src/Blocks/StoreApi/Routes/Checkout.php b/plugins/woocommerce/tests/php/src/Blocks/StoreApi/Routes/Checkout.php
-index 6e67a6f27066b2d86c7bcd886eba22cd85e0f840..1d55e1491285762ad702f82387f73bad596f8882 100644
+index 5561ba5f5631188b8ac9fa82989a8e17adfa33f8..42c24ce3899c7b7f4c2ba3edee0afa9cfbaf6fe2 100644
 --- a/plugins/woocommerce/tests/php/src/Blocks/StoreApi/Routes/Checkout.php
 +++ b/plugins/woocommerce/tests/php/src/Blocks/StoreApi/Routes/Checkout.php
-@@ -4507,6 +4507,32 @@ class Checkout extends \WP_Test_REST_TestCase {
+@@ -6153,6 +6153,32 @@ class Checkout extends \WP_Test_REST_TestCase {
  		$this->assertSame( 0, $gateway_resolution_count, 'Available payment gateways must not be resolved when no payment method is supplied.' );
  	}
  
@@ -1733,7 +1736,7 @@ index 6e67a6f27066b2d86c7bcd886eba22cd85e0f840..1d55e1491285762ad702f82387f73bad
  	 * @testdox Should return an error response when restoring the cart session throws.
  	 */
 diff --git a/plugins/woocommerce/tests/php/src/Blocks/Utils/BlocksSharedStateTest.php b/plugins/woocommerce/tests/php/src/Blocks/Utils/BlocksSharedStateTest.php
-index c99b1a660819f93761be113c7d3516c891174b54..37652ea76fe5a6944b5b748d036158d6e2e36ce8 100644
+index 6cb8cc9c6da7a6524912e1d24b6f26cd7a13e4e1..debf6612501db6ba91d21bd981ddf4ed0953571b 100644
 --- a/plugins/woocommerce/tests/php/src/Blocks/Utils/BlocksSharedStateTest.php
 +++ b/plugins/woocommerce/tests/php/src/Blocks/Utils/BlocksSharedStateTest.php
 @@ -30,6 +30,10 @@ class BlocksSharedStateTest extends \WC_Unit_Test_Case {
@@ -1747,7 +1750,7 @@ index c99b1a660819f93761be113c7d3516c891174b54..37652ea76fe5a6944b5b748d036158d6
  		$this->reset_shared_state();
  		parent::tearDown();
  	}
-@@ -116,4 +120,81 @@ class BlocksSharedStateTest extends \WC_Unit_Test_Case {
+@@ -207,4 +211,81 @@ class BlocksSharedStateTest extends \WC_Unit_Test_Case {
  		$this->assertArrayHasKey( 'nonOptimisticProperties', $config );
  		$this->assertSame( array(), $config['nonOptimisticProperties'] );
  	}

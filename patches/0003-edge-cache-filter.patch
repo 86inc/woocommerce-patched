@@ -1521,7 +1521,7 @@ index ae74680a9a5e7c38d4fbbfc73958aff2efa63c25..e014fed4c68907931413653489e70dcd
  	 * Get currency data to include in settings.
  	 *
 diff --git a/plugins/woocommerce/src/StoreApi/Routes/V1/Checkout.php b/plugins/woocommerce/src/StoreApi/Routes/V1/Checkout.php
-index 3f5e8fde2152bbe6da85617cee293782728373cb..3f281dcb74b388d364be3298df30ba154b78390d 100644
+index 3f5e8fde2152bbe6da85617cee293782728373cb..e394d69ed9f69e0c8caa13fbf223acc319b3c324 100644
 --- a/plugins/woocommerce/src/StoreApi/Routes/V1/Checkout.php
 +++ b/plugins/woocommerce/src/StoreApi/Routes/V1/Checkout.php
 @@ -85,7 +85,12 @@ class Checkout extends AbstractCartRoute {
@@ -1538,16 +1538,21 @@ index 3f5e8fde2152bbe6da85617cee293782728373cb..3f281dcb74b388d364be3298df30ba15
  				],
  			],
  			[
-@@ -251,19 +256,31 @@ class Checkout extends AbstractCartRoute {
+@@ -251,19 +256,37 @@ class Checkout extends AbstractCartRoute {
  	protected function get_route_response( \WP_REST_Request $request ) {
  		$this->order = $this->get_draft_order();
  
 +		// Clients opt-in to fresh totals and a cart payload via this param, mirroring the PUT flow.
 +		$calc_totals = true === $request->get_param( '__experimental_calc_totals' );
 +
++		// If another request changed the session, do not write to it: recalculating totals saves the cart session.
++		$session_changed = $this->has_persisted_session_changed();
++		$recalculate     = $calc_totals && ! $session_changed;
++
  		if ( $this->order ) {
  			// If another request changed the session, return the order as stored rather than overwrite it with older data.
- 			if ( ! $this->has_persisted_session_changed() ) {
+-			if ( ! $this->has_persisted_session_changed() ) {
++			if ( ! $session_changed ) {
  				$this->create_or_update_draft_order( $request );
  			}
  
@@ -1564,7 +1569,9 @@ index 3f5e8fde2152bbe6da85617cee293782728373cb..3f281dcb74b388d364be3298df30ba15
 +			];
 +
 +			if ( $calc_totals ) {
-+				$this->cart_controller->calculate_totals();
++				if ( $recalculate ) {
++					$this->cart_controller->calculate_totals();
++				}
 +				$response['cart'] = $this->cart_controller->get_cart_instance();
 +			}
 +
@@ -1572,7 +1579,7 @@ index 3f5e8fde2152bbe6da85617cee293782728373cb..3f281dcb74b388d364be3298df30ba15
 +		}
 +
 +		// The no-order response always embeds the cart, so only its totals need refreshing.
-+		if ( $calc_totals ) {
++		if ( $recalculate ) {
 +			$this->cart_controller->calculate_totals();
  		}
  
@@ -1699,10 +1706,10 @@ index 26f65cb52e42cb509831aace42a421e39dbab55d..51aa0b26e7fb57fc4565b3ceb79427b8
 +	}
  }
 diff --git a/plugins/woocommerce/tests/php/src/Blocks/StoreApi/Routes/Checkout.php b/plugins/woocommerce/tests/php/src/Blocks/StoreApi/Routes/Checkout.php
-index 5561ba5f5631188b8ac9fa82989a8e17adfa33f8..42c24ce3899c7b7f4c2ba3edee0afa9cfbaf6fe2 100644
+index 5561ba5f5631188b8ac9fa82989a8e17adfa33f8..431fe55e4328b96bfad7826a452795c6e539961e 100644
 --- a/plugins/woocommerce/tests/php/src/Blocks/StoreApi/Routes/Checkout.php
 +++ b/plugins/woocommerce/tests/php/src/Blocks/StoreApi/Routes/Checkout.php
-@@ -6153,6 +6153,32 @@ class Checkout extends \WP_Test_REST_TestCase {
+@@ -6153,6 +6153,76 @@ class Checkout extends \WP_Test_REST_TestCase {
  		$this->assertSame( 0, $gateway_resolution_count, 'Available payment gateways must not be resolved when no payment method is supplied.' );
  	}
  
@@ -1730,6 +1737,50 @@ index 5561ba5f5631188b8ac9fa82989a8e17adfa33f8..42c24ce3899c7b7f4c2ba3edee0afa9c
 +		$this->assertGreaterThan( 0, $calculated, 'Cart totals should be recalculated.' );
 +		$this->assertArrayHasKey( '__experimentalCart', $data );
 +		$this->assertCount( 2, $data['__experimentalCart']->items );
++	}
++
++	/**
++	 * @testdox GET with __experimental_calc_totals does not recalculate (and so save) the cart when another request changed the session.
++	 * @testWith [false]
++	 *           [true]
++	 *
++	 * @param bool $with_draft_order Whether a pending draft order exists.
++	 */
++	public function test_get_calc_totals_skips_recalculation_when_persisted_session_changed( bool $with_draft_order ): void {
++		if ( $with_draft_order ) {
++			$order = new \WC_Order();
++			foreach ( wc()->cart->get_cart() as $cart_item ) {
++				$order->add_product( $cart_item['data'], $cart_item['quantity'] );
++			}
++			$order->set_status( OrderStatus::PENDING );
++			$order->set_cart_hash( wc()->cart->get_cart_hash() );
++			$order->calculate_totals();
++			$order->save();
++			wc()->session->set( 'store_api_draft_order', $order->get_id() );
++		}
++
++		$calculated = 0;
++		$counter    = function () use ( &$calculated ) {
++			++$calculated;
++		};
++		add_action( 'woocommerce_after_calculate_totals', $counter );
++
++		try {
++			SessionConcurrencyGuard::capture( WC()->session, array( 'simulated' => 'stale' ) );
++
++			$request = new \WP_REST_Request( 'GET', '/wc/store/v1/checkout' );
++			$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
++			$request->set_param( '__experimental_calc_totals', true );
++
++			$response = rest_get_server()->dispatch( $request );
++			$data     = $response->get_data();
++
++			$this->assertSame( 200, $response->get_status(), print_r( $data, true ) );
++			$this->assertSame( 0, $calculated, 'GET must not recalculate totals, which would save stale cart data over the newer session.' );
++			$this->assertArrayHasKey( '__experimentalCart', $data, 'The cart is still returned.' );
++		} finally {
++			remove_action( 'woocommerce_after_calculate_totals', $counter );
++		}
 +	}
 +
  	/**

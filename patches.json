@@ -101,7 +101,8 @@
 				"phpunit": [
 					"BlocksSharedStateTest",
 					"test_get_without_draft_order_calc_totals_recalculates_cart",
-					"test_cart_context_is_empty_when_not_hydrating"
+					"test_cart_context_is_empty_when_not_hydrating",
+					"test_get_calc_totals_skips_recalculation_when_persisted_session_changed"
 				]
 			}
 		},

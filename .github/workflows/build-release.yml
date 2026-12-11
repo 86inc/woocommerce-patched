@@ -98,6 +98,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_FORCE: ${{ inputs.force }}
+        # An explicit `shell: bash` adds pipefail, so a failing script fails the step
+        # instead of being masked by tee.
+        shell: bash
         run: bin/resolve-release.sh "$INPUT_TAG" "$INPUT_FORCE" | tee -a "$GITHUB_OUTPUT"
 
   build:

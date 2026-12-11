@@ -29,6 +29,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check status
+        # An explicit `shell: bash` adds pipefail, so a failing script fails the step
+        # instead of being masked by tee.
+        shell: bash
         run: bin/patch-status.sh | tee "$RUNNER_TEMP/status.json"
 
       - name: Retire shipped patches
